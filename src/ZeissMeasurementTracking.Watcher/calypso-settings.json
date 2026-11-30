@@ -1,0 +1,49 @@
+{
+  // CALYPSO START/ZARAS figyelő – beállítások. A relatív utak az aktuális munkakönyvtárhoz képest értendők;
+  // éles használatnál adj meg abszolút utat (pl. "C:\\CALYPSO\\export").
+  "Monitor": {
+    "WatchDirectory": "calypso-export",
+    "StartFileName": "START.txt",
+    "EndFileName": "ZARAS.txt",
+    "WorkDirectory": "calypso-work",
+
+    // KeepSource (alapértelmezett): a forrásfájlhoz nem nyúlunk, csak másoljuk.
+    // MoveSource: áthelyezzük (= törlés a forrásból) – CSAK ha AllowSourceFileRemoval is true!
+    "SourceFileHandling": "KeepSource",
+    "AllowSourceFileRemoval": false,
+    "ArchiveProcessedFiles": true,
+
+    "PollInterval": "00:00:02",
+    "StabilityDelay": "00:00:00.300",
+    "IncompleteContentGracePeriod": "00:00:10",
+    "RetryDelay": "00:00:10",
+
+    "Format": {
+      "Delimiter": "\t",
+      "TimeFormats": [ "HH:mm:ss" ],
+      "DmcFieldIndex": 0,
+      "TimeFieldIndex": 1,
+      "MachineFieldIndex": 2,
+      "ExpectedFieldCount": 3,
+      "Encoding": "utf-8"
+    }
+  },
+  "Ingestion": {
+    "MaxCycleDuration": "12:00:00",
+    "FlagOpenMeasurementsOnNewStart": true,
+    "DateResolution": {
+      // FileLastWriteTime (ajánlott) vagy DetectionTime
+      "ReferenceSource": "FileLastWriteTime",
+      "MaxReferenceDeviation": "00:15:00"
+    }
+  },
+  // Csak a NuGet-mentes Watcher használja (a ConsoleApp SQLite-ot használ).
+  "JsonStore": {
+    "FilePath": "data/measurements.json"
+  },
+  "Logging": {
+    // Debug | Information | Warning | Error
+    "MinimumLevel": "Information",
+    "Directory": "logs"
+  }
+}

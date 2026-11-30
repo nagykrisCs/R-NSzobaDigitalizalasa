@@ -26,8 +26,14 @@ public sealed class DelimitedTextMeasurementImporter : TextFileMeasurementImport
         if (f.Length != ExpectedColumnCount)
             throw new FormatException($"{ExpectedColumnCount} oszlop várt, {f.Length} található.");
 
-        if (!int.TryParse(f[2].Trim(), out var priority))
-            throw new FormatException($"Érvénytelen prioritás: '{f[2].Trim()}'.");
+        // Üres prioritás megengedett (ismeretlen); ha meg van adva, egész számnak kell lennie.
+        int? priority = null;
+        if (!string.IsNullOrWhiteSpace(f[2]))
+        {
+            if (!int.TryParse(f[2].Trim(), out var parsed))
+                throw new FormatException($"Érvénytelen prioritás: '{f[2].Trim()}'.");
+            priority = parsed;
+        }
 
         return new CreateMeasurementRequest(
             DmcId: f[0],

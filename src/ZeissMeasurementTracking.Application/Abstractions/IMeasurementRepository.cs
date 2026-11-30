@@ -18,6 +18,18 @@ public interface IMeasurementRepository
     Task<IReadOnlyList<Measurement>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Párosítási jelöltek: azonos DMC + gép, amelyeknek a StartedAt vagy FinishedAt értéke
+    /// a [from, to] intervallumba esik.
+    /// </summary>
+    Task<IReadOnlyList<Measurement>> GetForMatchingAsync(string dmcId, string machineId, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// Nyitott (elindult, de be nem fejezett) mérések egy gépen, amelyek <paramref name="startedBefore"/>
+    /// előtt indultak, és még nincsenek EndMissing jelzéssel ellátva.
+    /// </summary>
+    Task<IReadOnlyList<Measurement>> GetUnflaggedOpenOnMachineAsync(string machineId, DateTime startedBefore, CancellationToken ct = default);
+
+    /// <summary>
     /// Az összes függőben lévő változás (új, módosított entitás) mentése egy tranzakcióban.
     /// A betöltött entitásokat a repository nyomon követi, ezért módosítás után elég ezt hívni.
     /// </summary>

@@ -29,14 +29,20 @@ public class Measurement : Entity
     /// <summary>Mérőgép azonosítója. Szövegként tároljuk (vezető nullák, betűk is előfordulhatnak).</summary>
     public string MachineId { get; private set; } = string.Empty;
 
-    /// <summary>Prioritás (1–3).</summary>
-    public int Priority { get; private set; }
+    /// <summary>
+    /// Prioritás (1–3), vagy null, ha nem ismert. A CALYPSO TXT-fájlok nem tartalmaznak prioritást,
+    /// ezért a START/ZARAS eseményekből létrejövő méréseknél ez üres (később a mérőszobai DB-ből tölthető).
+    /// </summary>
+    public int? Priority { get; private set; }
 
     public DateTime? RegisteredAt { get; private set; }   // T1
     public DateTime? ArrivedAt { get; private set; }      // T2
     public DateTime? StartedAt { get; private set; }      // T3
     public DateTime? FinishedAt { get; private set; }     // T4
     public DateTime? ConfirmedAt { get; private set; }    // T5
+
+    /// <summary>Adatminőségi jelzések (pár nélküli START/END, bizonytalan dátum, ellentmondás).</summary>
+    public MeasurementIssues Issues { get; private set; }
 
     /// <summary>
     /// Paraméter nélküli konstruktor KIZÁRÓLAG az EF Core számára (adatbázisból való betöltéshez).
@@ -45,10 +51,10 @@ public class Measurement : Entity
     private Measurement() { }
 
     /// <summary>Új mérés létrehozása. A konstruktor garantálja, hogy az alapadatok érvényesek.</summary>
-    public Measurement(string dmcId, string machineId, int priority)
+    public Measurement(string dmcId, string machineId, int? priority = null)
     {
-        DmcId = ValidateIdentifier(dmcId, "DMC-azonosító", DmcIdMaxLength);
-        MachineId = ValidateIdentifier(machineId, "Gépazonosító", MachineIdMaxLength);
+        DmcId = DomainGuard.Identifier(dmcId, "DMC-azonosító", DmcIdMaxLength);
+        MachineId = DomainGuard.Identifier(machineId, "Gépazonosító", MachineIdMaxLength);
         Priority = ValidatePriority(priority);
     }
 
@@ -74,6 +80,15 @@ public class Measurement : Entity
     /// <summary>Igaz, ha mind az öt időbélyeg ki van töltve.</summary>
     public bool IsComplete => GetMissingTimestamps().Count == 0;
 
+    /// <summary>
+    /// Tényleges mérési ciklusidő: ActualCycleTime = FinishedAt (ZARAS) − StartedAt (START).
+    /// Null, ha valamelyik hiányzik. Negatív érték nem fordulhat elő, mert a RecordTimestamp elutasítja.
+    /// </summary>
+    public TimeSpan? ActualCycleTime => GetDuration(ProcessSegment.MeasurementCycle);
+
+    /// <summary>Nyitott: elindult (T3), de még nincs befejezve (T4).</summary>
+    public bool IsOpen => StartedAt.HasValue && !FinishedAt.HasValue;
+
     // ------------------------------------------------------------------
     // Állapotváltoztató műveletek (mindegyik validál)
     // ------------------------------------------------------------------
@@ -92,10 +107,18 @@ public class Measurement : Entity
     /// <summary>Egy időbélyeg törlése (pl. hibás rögzítés javítása). Törlés sosem sérti a sorrendet.</summary>
     public void ClearTimestamp(TimestampType type) => SetTimestamp(type, null);
 
-    public void ChangePriority(int priority) => Priority = ValidatePriority(priority);
+    public void ChangePriority(int? priority) => Priority = ValidatePriority(priority);
 
     public void AssignMachine(string machineId) =>
-        MachineId = ValidateIdentifier(machineId, "Gépazonosító", MachineIdMaxLength);
+        MachineId = DomainGuard.Identifier(machineId, "Gépazonosító", MachineIdMaxLength);
+
+    /// <summary>Adatminőségi jelzés hozzáadása (több jelzés egyszerre is megadható: a | b).</summary>
+    public void FlagIssue(MeasurementIssues issue) => Issues |= issue;
+
+    /// <summary>Adatminőségi jelzés megszüntetése (pl. megérkezett a hiányzó END).</summary>
+    public void ResolveIssue(MeasurementIssues issue) => Issues &= ~issue;
+
+    public bool HasIssue(MeasurementIssues issue) => (Issues & issue) == issue && issue != MeasurementIssues.None;
 
     // ------------------------------------------------------------------
     // Lekérdező műveletek
@@ -168,19 +191,7 @@ public class Measurement : Entity
 
     private static string Label(TimestampType type) => $"T{(int)type} ({type})";
 
-    private static string ValidateIdentifier(string? value, string fieldName, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            throw new InvalidMeasurementDataException($"A(z) {fieldName} megadása kötelező.");
-
-        var trimmed = value.Trim();
-        if (trimmed.Length > maxLength)
-            throw new InvalidMeasurementDataException($"A(z) {fieldName} legfeljebb {maxLength} karakter lehet.");
-
-        return trimmed;
-    }
-
-    private static int ValidatePriority(int priority)
+    private static int? ValidatePriority(int? priority)
     {
         if (priority is < MinPriority or > MaxPriority)
             throw new InvalidMeasurementDataException(

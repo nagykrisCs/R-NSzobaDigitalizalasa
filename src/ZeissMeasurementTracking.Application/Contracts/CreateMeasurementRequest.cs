@@ -10,7 +10,7 @@ namespace ZeissMeasurementTracking.Application.Contracts;
 public sealed record CreateMeasurementRequest(
     string DmcId,
     string MachineId,
-    int Priority,
+    int? Priority,
     DateTime? RegisteredAt = null,
     DateTime? ArrivedAt = null,
     DateTime? StartedAt = null,

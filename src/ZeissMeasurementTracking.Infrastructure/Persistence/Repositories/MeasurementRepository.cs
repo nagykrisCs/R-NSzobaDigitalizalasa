@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ZeissMeasurementTracking.Application.Abstractions;
 using ZeissMeasurementTracking.Domain.Entities;
+using ZeissMeasurementTracking.Domain.Enums;
 
 namespace ZeissMeasurementTracking.Infrastructure.Persistence.Repositories;
 
@@ -33,6 +34,23 @@ internal sealed class MeasurementRepository : IMeasurementRepository
     public async Task<IReadOnlyList<Measurement>> GetAllAsync(CancellationToken ct = default) =>
         await _context.Measurements
             .OrderBy(m => m.Id)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Measurement>> GetForMatchingAsync(
+        string dmcId, string machineId, DateTime from, DateTime to, CancellationToken ct = default) =>
+        await _context.Measurements
+            .Where(m => m.DmcId == dmcId && m.MachineId == machineId
+                        && ((m.StartedAt >= from && m.StartedAt <= to)
+                            || (m.FinishedAt >= from && m.FinishedAt <= to)))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Measurement>> GetUnflaggedOpenOnMachineAsync(
+        string machineId, DateTime startedBefore, CancellationToken ct = default) =>
+        await _context.Measurements
+            .Where(m => m.MachineId == machineId
+                        && m.StartedAt != null && m.StartedAt < startedBefore
+                        && m.FinishedAt == null
+                        && (m.Issues & MeasurementIssues.EndMissing) != MeasurementIssues.EndMissing)
             .ToListAsync(ct);
 
     public Task SaveChangesAsync(CancellationToken ct = default) => _context.SaveChangesAsync(ct);

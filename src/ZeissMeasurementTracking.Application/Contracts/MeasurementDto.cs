@@ -13,7 +13,7 @@ public sealed record MeasurementDto(
     string UniqueId,
     string DmcId,
     string MachineId,
-    int Priority,
+    int? Priority,
     DateTime? RegisteredAt,
     DateTime? ArrivedAt,
     DateTime? StartedAt,
@@ -21,7 +21,8 @@ public sealed record MeasurementDto(
     DateTime? ConfirmedAt,
     MeasurementStatus Status,
     ProcessDurations Durations,
-    IReadOnlyList<TimestampType> MissingTimestamps)
+    IReadOnlyList<TimestampType> MissingTimestamps,
+    MeasurementIssues Issues)
 {
     /// <summary>Az emberi olvasásra szánt egyedi azonosító formátuma (pl. UID-0001).</summary>
     public static string FormatUniqueId(int id) => $"UID-{id:D4}";
@@ -39,5 +40,6 @@ public sealed record MeasurementDto(
         m.ConfirmedAt,
         m.Status,
         m.CalculateDurations(),
-        m.GetMissingTimestamps());
+        m.GetMissingTimestamps(),
+        m.Issues);
 }

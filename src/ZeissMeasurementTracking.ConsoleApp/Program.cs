@@ -1,10 +1,11 @@
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using ZeissMeasurementTracking.Application;
+using ZeissMeasurementTracking.ConsoleApp.Composition;
 using ZeissMeasurementTracking.ConsoleApp.Menu;
 using ZeissMeasurementTracking.ConsoleApp.Menu.Commands;
 using ZeissMeasurementTracking.Infrastructure;
+using ZeissMeasurementTracking.Infrastructure.FileSystem.Configuration;
 
 // ---------------------------------------------------------------------------
 // Composition Root: az EGYETLEN hely, ahol a rétegek "összedrótozódnak".
@@ -23,8 +24,10 @@ var configuration = new ConfigurationBuilder()
 var connectionString = configuration.GetConnectionString("MeasurementDb")
     ?? throw new InvalidOperationException("Hiányzik a 'MeasurementDb' kapcsolati sztring az appsettings.json-ból.");
 
+var calypsoSettings = CalypsoSettings.Load(Path.Combine(AppContext.BaseDirectory, "calypso-settings.json"));
+
 var services = new ServiceCollection()
-    .AddApplication()
+    .AddApplicationServices(calypsoSettings)
     .AddInfrastructure(connectionString);
 
 // Menüpontok regisztrálása: mindegyik MenuCommand-ként, így a főmenü egy listában kapja meg őket.
@@ -36,6 +39,8 @@ services.AddScoped<MenuCommand, ListAllCommand>();
 services.AddScoped<MenuCommand, LeadTimeSummaryCommand>();
 services.AddScoped<MenuCommand, ImportFileCommand>();
 services.AddScoped<MenuCommand, LoadSampleDataCommand>();
+services.AddScoped<MenuCommand, StartCalypsoMonitorCommand>();
+services.AddScoped<MenuCommand, RecentEventsCommand>();
 services.AddSingleton<MainMenu>();
 
 await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
@@ -45,4 +50,15 @@ await using var provider = services.BuildServiceProvider(new ServiceProviderOpti
 });
 
 await provider.InitializeDatabaseAsync();
+
+// Szolgáltatás-mód (menü nélkül): dotnet run -- --watch   (Ctrl+C: leállítás)
+// Később ugyanez futtatható Windows-szolgáltatásként / ütemezett feladatként.
+if (args.Contains("--watch"))
+{
+    using var cts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+    await provider.GetRequiredService<CalypsoMonitorRunner>().RunAsync(cts.Token);
+    return;
+}
+
 await provider.GetRequiredService<MainMenu>().RunAsync();

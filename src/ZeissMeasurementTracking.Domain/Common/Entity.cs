@@ -15,6 +15,20 @@ public abstract class Entity
     /// </summary>
     public int Id { get; protected set; }
 
+    /// <summary>
+    /// Azonosító kiosztása olyan tárolóknak, amelyek maguk generálják az Id-t (pl. a JSON-fájl
+    /// alapú tároló). Az EF Core ezt nem használja. Csak EGYSZER hívható, így a már kiosztott
+    /// azonosító nem írható át – az egységbezárás így is megmarad.
+    /// </summary>
+    public void AssignId(int id)
+    {
+        if (!IsTransient)
+            throw new InvalidOperationException($"Az entitásnak már van azonosítója ({Id}).");
+        if (id <= 0)
+            throw new ArgumentOutOfRangeException(nameof(id), id, "Az azonosítónak pozitívnak kell lennie.");
+        Id = id;
+    }
+
     /// <summary>Igaz, ha az entitás még nincs elmentve (az adatbázis még nem adott neki Id-t).</summary>
     public bool IsTransient => Id == 0;
 

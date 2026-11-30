@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\ZeissMeasurementTracking.Domain\ZeissMeasurementTracking.Domain.csproj" />
     <ProjectReference Include="..\..\src\ZeissMeasurementTracking.Application\ZeissMeasurementTracking.Application.csproj" />
     <ProjectReference Include="..\..\src\ZeissMeasurementTracking.Infrastructure\ZeissMeasurementTracking.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ZeissMeasurementTracking.Infrastructure.FileSystem\ZeissMeasurementTracking.Infrastructure.FileSystem.csproj" />
   </ItemGroup>
 
 </Project>

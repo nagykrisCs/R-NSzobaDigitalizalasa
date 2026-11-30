@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ZeissMeasurementTracking.Application\ZeissMeasurementTracking.Application.csproj" />
     <ProjectReference Include="..\ZeissMeasurementTracking.Infrastructure\ZeissMeasurementTracking.Infrastructure.csproj" />
+    <ProjectReference Include="..\ZeissMeasurementTracking.Infrastructure.FileSystem\ZeissMeasurementTracking.Infrastructure.FileSystem.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -19,6 +20,7 @@
 
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="calypso-settings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="samples\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -21,6 +21,8 @@ public static class DependencyInjection
         services.AddDbContext<MeasurementDbContext>(options => options.UseSqlite(connectionString));
 
         services.AddScoped<IMeasurementRepository, MeasurementRepository>();
+        services.AddScoped<IMeasurementEventRepository, MeasurementEventRepository>();
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 
         // Importerek: mindegyik IMeasurementImporter-ként kerül be; a szolgáltatás az összeset
         // megkapja (IEnumerable<IMeasurementImporter>). Új forrás = új sor itt.
@@ -39,5 +41,20 @@ public static class DependencyInjection
         using var scope = services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<MeasurementDbContext>();
         await context.Database.EnsureCreatedAsync(ct);
+
+        // Az EnsureCreated egy MÁR LÉTEZŐ adatbázist nem frissít. Ha a measurements.db egy korábbi
+        // verzióból maradt (nincs benne a MeasurementEvents tábla / Issues oszlop), érthető hibát adunk.
+        try
+        {
+            _ = await context.MeasurementEvents.AnyAsync(ct);
+            _ = await context.Measurements.Select(m => m.Issues).FirstOrDefaultAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                "Az adatbázis sémája elavult (egy korábbi programverzió hozta létre). " +
+                "Prototípusban: töröld a measurements.db fájlt, induláskor újra létrejön. " +
+                "Éles környezetben erre EF Core Migrations kell (lásd README).", ex);
+        }
     }
 }

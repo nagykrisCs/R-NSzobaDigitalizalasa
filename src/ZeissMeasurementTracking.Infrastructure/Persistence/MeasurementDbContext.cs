@@ -13,6 +13,7 @@ public sealed class MeasurementDbContext : DbContext
     public MeasurementDbContext(DbContextOptions<MeasurementDbContext> options) : base(options) { }
 
     public DbSet<Measurement> Measurements => Set<Measurement>();
+    public DbSet<MeasurementEvent> MeasurementEvents => Set<MeasurementEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -20,7 +20,9 @@ public static class ConsoleOutput
     public static void PrintDetails(MeasurementDto m)
     {
         Heading($"{m.UniqueId} – {m.DmcId}");
-        Console.WriteLine($"  Gép: {m.MachineId}   Prioritás: {m.Priority}   Állapot: {StatusText(m.Status)}");
+        Console.WriteLine($"  Gép: {m.MachineId}   Prioritás: {m.Priority?.ToString() ?? "—"}   Állapot: {StatusText(m.Status)}");
+        if (m.Issues != Domain.Enums.MeasurementIssues.None)
+            Warning($"  Adatminőségi jelzések: {m.Issues}");
         Console.WriteLine();
         Console.WriteLine($"  T1 Regisztráció      : {TimestampFormat.Format(m.RegisteredAt)}");
         Console.WriteLine($"  T2 Érkezés           : {TimestampFormat.Format(m.ArrivedAt)}");
@@ -55,7 +57,7 @@ public static class ConsoleOutput
         foreach (var m in items)
         {
             Console.WriteLine(
-                $"{m.UniqueId,-10} {Truncate(m.DmcId, 16),-16} {Truncate(m.MachineId, 8),-8} {m.Priority,2} " +
+                $"{m.UniqueId,-10} {Truncate(m.DmcId, 16),-16} {Truncate(m.MachineId, 8),-8} {m.Priority?.ToString() ?? "-",2} " +
                 $"{StatusText(m.Status),-16} {TimestampFormat.Format(m.StartedAt),-19} " +
                 $"{DurationFormat.Format(m.Durations.MeasurementCycle),12} {DurationFormat.Format(m.Durations.TotalLeadTime),12}");
         }

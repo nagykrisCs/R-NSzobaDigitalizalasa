@@ -25,7 +25,7 @@ public sealed class MainMenu
         {
             using var scope = _scopeFactory.CreateScope();
             var commands = scope.ServiceProvider.GetServices<MenuCommand>()
-                .OrderBy(c => c.Key, StringComparer.Ordinal)
+                .OrderBy(c => c.Key.Length).ThenBy(c => c.Key, StringComparer.Ordinal)   // "10" a "9" után
                 .ToList();
 
             PrintMenu(commands);

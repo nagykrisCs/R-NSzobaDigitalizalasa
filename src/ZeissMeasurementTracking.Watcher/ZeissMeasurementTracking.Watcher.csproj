@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\ZeissMeasurementTracking.Application\ZeissMeasurementTracking.Application.csproj" />
+    <ProjectReference Include="..\ZeissMeasurementTracking.Infrastructure.FileSystem\ZeissMeasurementTracking.Infrastructure.FileSystem.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!-- NuGet-mentes host: csak beépített .NET + saját projektek. Proxy mellett is fordítható. -->
+  <ItemGroup>
+    <None Update="calypso-settings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
