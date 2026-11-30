@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\ZeissMeasurementTracking.Application\ZeissMeasurementTracking.Application.csproj" />
+    <ProjectReference Include="..\ZeissMeasurementTracking.Domain\ZeissMeasurementTracking.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- A belső (internal) osztályok csak a tesztprojekt számára láthatók, a konzol számára nem. -->
+    <InternalsVisibleTo Include="ZeissMeasurementTracking.Tests" />
+  </ItemGroup>
+
+</Project>
