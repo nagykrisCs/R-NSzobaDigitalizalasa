@@ -7,6 +7,14 @@ Bosch-rendszerhez nem kapcsolódik.**
 
 ## Gyorsindítás: mérőszobatérkép (web) – NuGet nélkül
 
+> **Vállalati gépen (proxy, HTTP 407):** NE a teljes `ZeissMeasurementTracking.sln`-t buildeld – annak
+> restore-ja a NuGet-függő projektek (ConsoleApp, EF Core, Tests) miatt elbukik, és akkor a többi projekt
+> sem fordul (`NETSDK1004: project.assets.json not found`). Helyette:
+>
+> * **Dupla kattintás a `run-web.cmd`-re** (a repó gyökerében) – offline restore, build, indítás, böngésző megnyitása; vagy
+> * **Visual Studio:** nyisd meg a `ZeissMeasurementTracking.Web.slnf` fájlt (csak a NuGet-mentes projektek),
+>   állítsd a `ZeissMeasurementTracking.Web`-et Startup Projectnek, és F5.
+
 ```bash
 cd src/ZeissMeasurementTracking.Web
 dotnet run

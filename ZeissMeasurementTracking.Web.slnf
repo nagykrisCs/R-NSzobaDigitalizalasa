@@ -1,0 +1,12 @@
+{
+  "solution": {
+    "path": "ZeissMeasurementTracking.sln",
+    "projects": [
+      "src\\ZeissMeasurementTracking.Domain\\ZeissMeasurementTracking.Domain.csproj",
+      "src\\ZeissMeasurementTracking.Application\\ZeissMeasurementTracking.Application.csproj",
+      "src\\ZeissMeasurementTracking.Infrastructure.FileSystem\\ZeissMeasurementTracking.Infrastructure.FileSystem.csproj",
+      "src\\ZeissMeasurementTracking.Web\\ZeissMeasurementTracking.Web.csproj",
+      "src\\ZeissMeasurementTracking.Watcher\\ZeissMeasurementTracking.Watcher.csproj"
+    ]
+  }
+}

@@ -10,3 +10,4 @@ calypso-export/
 calypso-work/
 logs/
 data/
+.offline-nuget-source/
