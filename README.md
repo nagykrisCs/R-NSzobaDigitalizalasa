@@ -1,6 +1,6 @@
 # ZEISS CALYPSO – mérőszobai nyomonkövetés és mérőszobatérkép
 
-.NET 10 webalkalmazás. A ZEISS CALYPSO által írt **START.txt / ZARAS.txt** fájlokból mérési ciklusokat
+.NET 10 webalkalmazás. A ZEISS CALYPSO által írt **`{DMC}start.txt` / `{DMC}end.txt`** fájlokból mérési ciklusokat
 képez, és egy webes **mérőszobatérképen** mutatja, hogy melyik gépen mi mérődik, és mennyi idő van hátra.
 **Kizárólag fiktív adatokkal fejlesztve, éles Bosch-rendszerhez nem kapcsolódik.**
 
@@ -89,27 +89,32 @@ A tesztkód belekerül a lefordított programba (kis méret, futás közben nem 
 
 ### 1. START/ZARAS → mérési ciklus
 
-* **Formátum** (megerősített ZARAS-minta, a START feltételezhetően ugyanilyen):
-  `DMC<TAB>HH:mm:ss<TAB>gépszám`. Közös parser, az eseménytípust a fájlnév adja. Minden formai elem
-  állítható (`CalypsoMonitor.Format`).
+* **Formátum** (megerősítve, 2026.12.): a CALYPSO minden DMC-hez saját fájlokat ír a közös mappába:
+  `{DMC}start.txt` és `{DMC}end.txt`, tartalmuk `14:33:51                192161` (idő, szóközök, gépszám, CRLF).
+  A **DMC a fájlnévből** jön, az eseménytípus a név végéből. A mappa minden ilyen fájlját figyeljük, a többit
+  (pl. `notes.txt`) figyelmen kívül hagyjuk. Minden formai elem állítható (`CalypsoMonitor`, `CalypsoMonitor.Format`);
+  a régi, két fix nevű fájlos formátum (`START.txt`, DMC a tartalomban) is beállítható.
 * **Dátum:** a fájl csak időt tartalmaz. A dátum a fájl utolsó módosítási idejéhez **legközelebb eső** nap
   (éjfélen átnyúló mérés is helyes). Nagy eltérésnél `DateUncertain` jelzés.
 * **Biztonságos fájlkezelés:** FileSystemWatcher + 2 mp-es ellenőrzés → várakozás, amíg a fájl nem változik →
   olvasás a CALYPSO zárolása nélkül → tartós másolat a saját `calypso-work/inbox` mappába → feldolgozás →
   **csak sikeres mentés után** archiválás. A forrásfájlhoz alapból nem nyúlunk (`SourceFileHandling = KeepSource`).
-* **Párosítás** (azonos DMC + gépszám, időrend): START→ZARAS = egy ciklus, saját `MeasurementId`-val.
-  Kezeli: START ZARAS nélkül, ZARAS START nélkül, ismételt mérés, duplikátum, sorrenden kívüli érkezés, újraindítás.
-* **Közös fájl (alapbeállítás):** minden gép ugyanabba a START.txt / ZARAS.txt-be ír (`CalypsoMonitor.WatchDirectory`),
-  a gépszám a fájl tartalmából derül ki. Ha később kiderül, hogy gépenként külön fájl van:
-  `CalypsoMonitor.WatchDirectories` (mappák listája).
+* **Mit dolgoztunk már fel:** `calypso-work/captured.log` (fájlnév + méret + módosítási idő). Újraindításkor így
+  semmi sem kerül be kétszer; ha ugyanazt a DMC-t újramérik és a fájlok felülíródnak, az új változat feldolgozásra kerül.
+  A `MaxFileAge`-nél (2 nap) régebbi fájlokat nem dolgozzuk fel (első indításkor a mappában maradt régi fájlok).
+* **Párosítás** (azonos DMC + gépszám, időrend): START→END = egy ciklus, saját `MeasurementId`-val.
+  Kezeli: START END nélkül, END START nélkül, ismételt mérés, duplikátum, sorrenden kívüli érkezés, újraindítás.
 * **Hálózati meghajtó (S:):** a meghajtóbetű csak a bejelentkezett felhasználónak létezik. Ha a program
   szolgáltatásként / más felhasználóval fut, a teljes hálózati utat (`\\szerver\megosztás\…`) kell megadni.
-  Hálózati mappán a FileSystemWatcher kevésbé megbízható – ezért fut mellette 1 mp-es ellenőrzés is.
+  Hálózati mappán a FileSystemWatcher kevésbé megbízható – ezért fut mellette időszakos ellenőrzés is.
+* **A mappa mérete:** ha a fájlok a mappában maradnak, az idővel nőni fog (DMC-nként 2 fájl). Néhány ezer fájl nem
+  gond; ha senki nem takarítja, érdemes lehet a `MoveSource` módot bekapcsolni (csak ha a CALYPSO-nak nincs szüksége
+  a fájlokra).
 
-**Korlát:** a FileSystemWatcher nem garantál minden értesítést. Ha a fájlt a periódusnál (≈0,3–1 mp)
-gyorsabban írják felül, a köztes esemény elveszhet – ezt utólag a `StartMissing` / `EndMissing` jelzés mutatja.
-**Közös fájlnál ez gyakoribb:** ha két gép kb. 1 mp-en belül indít vagy végez, az egyik eseménye elveszhet.
-Ezt csak a CALYPSO-oldal tudná teljesen megszüntetni (gépenkénti fájl, időbélyeg a fájlnévben vagy hozzáfűzős napló).
+**Korlát:** a FileSystemWatcher nem garantál minden értesítést, ezért fut mellette időszakos ellenőrzés is.
+Mivel minden DMC saját fájlt kap, a gépek nem írják felül egymás eseményeit; adat csak akkor veszhet el, ha
+ugyanannak a DMC-nek a fájlját az ellenőrzési perióduson belül kétszer írják felül. Ezt utólag a
+`StartMissing` / `EndMissing` jelzés mutatja.
 
 ### 2. Mérőszobatérkép és hátralévő idő
 

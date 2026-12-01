@@ -1,4 +1,5 @@
 using ZeissMeasurementTracking.Application.Abstractions;
+using ZeissMeasurementTracking.Domain.Enums;
 using ZeissMeasurementTracking.Infrastructure.Configuration;
 using ZeissMeasurementTracking.Infrastructure.Web;
 
@@ -39,7 +40,7 @@ public sealed class DemoCalypsoSimulator : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Két üzemmód, a figyelő beállítása szerint:
-        //  - közös fájl (WatchDirectories üres): minden gép ugyanabba a START.txt / ZARAS.txt-be ír, felülírva egymást;
+        //  - közös mappa (WatchDirectories üres): minden gép ugyanabba a mappába ír ({DMC}start.txt / {DMC}end.txt);
         //  - gépenkénti mappa (WatchDirectories): minden gép a saját, gépszámmal elnevezett mappájába ír.
         var monitor = _settings.CalypsoMonitor;
         var sharedFile = monitor.WatchDirectories.Count == 0;
@@ -58,7 +59,7 @@ public sealed class DemoCalypsoSimulator : BackgroundService
         }
 
         _logger.Warn($"DEMO MÓD: fiktív START/ZARAS fájlok írása {machines.Count} géphez " +
-                     (sharedFile ? $"egy KÖZÖS fájlba ({Path.GetFullPath(monitor.WatchDirectory)})" : "gépenkénti mappákba") +
+                     (sharedFile ? $"egy közös mappába ({Path.GetFullPath(monitor.WatchDirectory)})" : "gépenkénti mappákba") +
                      ". Éles használatnál kapcsold ki (appsettings.json → Web.Demo.Enabled = false)!");
         await Task.WhenAll(machines.Select((m, i) => SimulateMachineAsync(m.MachineId, m.Directory!, i, stoppingToken)));
     }
@@ -89,14 +90,14 @@ public sealed class DemoCalypsoSimulator : BackgroundService
                 firstRound = false;
             }
 
-            WriteEvent(Path.Combine(directory, _settings.CalypsoMonitor.StartFileName), dmc, start, machineId);
+            WriteEvent(directory, MeasurementEventType.Start, dmc, start, machineId);
 
             var end = start + duration;
             await DelayAsync(end - DateTime.Now, ct);
 
             // ~5%: a ZARAS elveszik (pl. a fájlt felülírták, mielőtt beolvastuk volna).
             if (_random.NextDouble() >= 0.05)
-                WriteEvent(Path.Combine(directory, _settings.CalypsoMonitor.EndFileName), dmc, DateTime.Now, machineId);
+                WriteEvent(directory, MeasurementEventType.End, dmc, DateTime.Now, machineId);
 
             // Szünet a következő alkatrészig (rakodás).
             await DelayAsync(TimeSpan.FromSeconds((20 + _random.Next(70)) * Math.Max(_demo.TimeScale, 0.2)), ct);
@@ -106,16 +107,24 @@ public sealed class DemoCalypsoSimulator : BackgroundService
     private readonly object _fileLock = new();
 
     /// <summary>
-    /// Egy esemény kiírása (felülírva az előzőt), ahogy a CALYPSO teszi. Közös fájlnál a gépek egymás
-    /// eseményeit is felülírják – pont ez a valós kockázat, amit a demóban is látni kell.
+    /// Egy esemény kiírása úgy, ahogy a CALYPSO teszi.
+    /// Alapértelmezett formátum: fájl = {DMC}start.txt / {DMC}end.txt, tartalom = idő és gépszám szóközzel
+    /// kitöltött oszlopokban, CRLF-fel ("14:33:51                192161                   ").
+    /// Régi formátum (DmcInFileName = false): közös START/ZARAS fájl, "DMC[TAB]idő[TAB]gépszám".
     /// </summary>
-    private void WriteEvent(string path, string dmc, DateTime time, string machineId)
+    private void WriteEvent(string directory, MeasurementEventType type, string dmc, DateTime time, string machineId)
     {
+        var options = _settings.CalypsoMonitor;
+        var path = Path.Combine(directory, options.FileNameFor(type, dmc));
+        var content = options.DmcInFileName
+            ? $"{time:HH:mm:ss}".PadRight(24) + machineId.PadRight(25) + "\r\n"
+            : $"{dmc}\t{time:HH:mm:ss}\t{machineId}\r\n";
+
         lock (_fileLock)   // csak a szimulátor saját párhuzamos írásai ne ütközzenek (IOException)
         {
             try
             {
-                File.WriteAllText(path, $"{dmc}\t{time:HH:mm:ss}\t{machineId}\r\n");
+                File.WriteAllText(path, content);
                 File.SetLastWriteTime(path, time);
             }
             catch (IOException ex)

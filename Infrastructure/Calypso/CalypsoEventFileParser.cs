@@ -16,12 +16,12 @@ public sealed record ParseResult(IReadOnlyList<CalypsoEventRecord> Records, IRea
 }
 
 /// <summary>
-/// KÖZÖS parser a START.txt és a ZARAS.txt fájlhoz (a formátumuk azonos; az eseménytípust a
-/// fájlnév adja meg, nem a tartalom).
+/// KÖZÖS parser a START és az END fájlokhoz (a formátumuk azonos; az eseménytípust a fájlnév adja).
 ///
-/// Megerősített minta (ZARAS.txt):
-///   12345600000000000000z01012600000001[TAB]10:33:41[TAB]192161
-///   DMC (szöveg)                         idő (HH:mm:ss)  gépszám (szöveg)
+/// Megerősített formátum (2026.12.):
+///   fájl:     12345600000000000000z01012600000001start.txt   (a DMC a fájlnévben – fiktív példa)
+///   tartalom: "14:33:51                192161                   "  (idő, szóközök, gépszám)
+/// A régi, fix nevű formátum (DMC a tartalomban, TAB-bal elválasztva) beállítással továbbra is olvasható.
 ///
 /// A DMC-t és a gépszámot SZÖVEGKÉNT kezeljük (vezető nullák, betűk megmaradnak).
 /// Az időt TimeOnly-ként, explicit formátummal olvassuk. A fájl nem tartalmaz dátumot – azt
@@ -47,14 +47,17 @@ public sealed class CalypsoEventFileParser
         _encoding = Encoding.GetEncoding(format.Encoding);
     }
 
-    /// <summary>Bájtokból (a fájl pontos pillanatképéből) olvas; a BOM-ot felismeri és eldobja.</summary>
-    public ParseResult Parse(byte[] content)
+    /// <summary>
+    /// Bájtokból (a fájl pontos pillanatképéből) olvas; a BOM-ot felismeri és eldobja.
+    /// <paramref name="dmcFromFileName"/>: a fájlnévből kiolvasott DMC (ha a DMC nem a tartalomban van).
+    /// </summary>
+    public ParseResult Parse(byte[] content, string? dmcFromFileName = null)
     {
         using var reader = new StreamReader(new MemoryStream(content), _encoding, detectEncodingFromByteOrderMarks: true);
-        return Parse(reader.ReadToEnd());
+        return Parse(reader.ReadToEnd(), dmcFromFileName);
     }
 
-    public ParseResult Parse(string content)
+    public ParseResult Parse(string content, string? dmcFromFileName = null)
     {
         var records = new List<CalypsoEventRecord>();
         var errors = new List<ParseError>();
@@ -68,7 +71,7 @@ public sealed class CalypsoEventFileParser
             var lineNumber = i + 1;
             try
             {
-                records.Add(ParseLine(raw.TrimEnd(), lineNumber));
+                records.Add(ParseLine(raw.TrimEnd(), lineNumber, dmcFromFileName));
             }
             catch (FormatException ex)
             {
@@ -79,9 +82,11 @@ public sealed class CalypsoEventFileParser
         return new ParseResult(records, errors);
     }
 
-    private CalypsoEventRecord ParseLine(string line, int lineNumber)
+    private CalypsoEventRecord ParseLine(string line, int lineNumber, string? dmcFromFileName)
     {
-        var fields = line.Split(_format.Delimiter);
+        var fields = _format.Delimiter == CalypsoLineFormatOptions.Whitespace
+            ? line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)     // egy vagy több szóköz/tab
+            : line.Split(_format.Delimiter);
 
         if (_format.ExpectedFieldCount > 0 && fields.Length != _format.ExpectedFieldCount)
             throw new FormatException($"{_format.ExpectedFieldCount} mező várt, {fields.Length} található (elválasztó: {Describe(_format.Delimiter)}).");
@@ -90,7 +95,9 @@ public sealed class CalypsoEventFileParser
         if (fields.Length <= maxIndex)
             throw new FormatException($"Legalább {maxIndex + 1} mező szükséges, {fields.Length} található.");
 
-        var dmc = fields[_format.DmcFieldIndex].Trim();
+        var dmc = _format.DmcFieldIndex >= 0
+            ? fields[_format.DmcFieldIndex].Trim()
+            : dmcFromFileName?.Trim() ?? throw new FormatException("A DMC nincs a tartalomban, és a fájlnévből sem olvasható ki.");
         var timeText = fields[_format.TimeFieldIndex].Trim();
         var machine = fields[_format.MachineFieldIndex].Trim();
 
@@ -105,6 +112,7 @@ public sealed class CalypsoEventFileParser
 
     private static string Describe(string delimiter) => delimiter switch
     {
+        CalypsoLineFormatOptions.Whitespace => "szóköz/tab",
         "\t" => "TAB",
         " " => "szóköz",
         _ => $"'{delimiter}'"

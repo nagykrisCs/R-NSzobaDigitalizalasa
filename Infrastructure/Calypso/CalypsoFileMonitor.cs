@@ -14,11 +14,14 @@ namespace ZeissMeasurementTracking.Infrastructure.Calypso;
 public delegate Task<IngestionResult> IngestSnapshotAsync(CalypsoFileSnapshot snapshot, CancellationToken ct);
 
 /// <summary>
-/// A CALYPSO START.txt / ZARAS.txt fájlok figyelése és biztonságos feldolgozása.
+/// A CALYPSO START/END fájlok figyelése és biztonságos feldolgozása.
+///
+/// Fájlok: alapértelmezés szerint DMC-nként egy-egy: {DMC}start.txt és {DMC}end.txt (a mappa összes ilyen
+/// fájlját figyeljük). Beállítással a régi, két fix nevű fájl (START.txt / ZARAS.txt) is kezelhető.
 ///
 /// KÉT FÁZIS, szándékosan szétválasztva:
 ///
-///  1. RÖGZÍTÉS (capture) – minél gyorsabban, mert a CALYPSO a következő méréskor felülírhatja a fájlt:
+///  1. RÖGZÍTÉS (capture) – minél gyorsabban, mert a fájl felülíródhat (pl. ugyanannak a DMC-nek az újramérésekor):
 ///     változás észlelése (FileSystemWatcher + időszakos ellenőrzés) → várakozás, amíg a fájl mérete és
 ///     módosítási ideje stabil → olvasás ÍRÁST NEM BLOKKOLÓ módon (FileShare.ReadWrite|Delete, hogy a
 ///     CALYPSO-t soha ne akadályozzuk) → újraellenőrzés, hogy olvasás közben nem változott-e → a pontos
@@ -29,9 +32,8 @@ public delegate Task<IngestionResult> IngestSnapshotAsync(CalypsoFileSnapshot sn
 ///     Ha az adatbázis átmenetileg nem elérhető, az 1. fázis ettől még tovább fut, így az addig
 ///     érkező események sem vesznek el.
 ///
-/// Duplikáció elleni védelem: memóriában a legutóbb rögzített tartalom hash-e (fájlonként), tartósan pedig
-/// az adatbázis (egyedi index az eseményeken) – újraindítás után a forrásfájl újraolvasott tartalma
-/// "duplikátum"-ként kerül felismerésre.
+/// Duplikáció elleni védelem: a rögzítési napló (captured.log – melyik fájlváltozatot rögzítettük már;
+/// újraindítás után is) és az adatbázis (egyedi index az eseményeken).
 ///
 /// KORLÁT (őszintén): a FileSystemWatcher NEM garantálja, hogy minden változásról értesítést kapunk
 /// (puffer-túlcsordulás, hálózati meghajtó), ezért van időszakos ellenőrzés is. Ha viszont a CALYPSO
@@ -41,7 +43,6 @@ public delegate Task<IngestionResult> IngestSnapshotAsync(CalypsoFileSnapshot sn
 /// </summary>
 public sealed class CalypsoFileMonitor : IDisposable
 {
-    private const string EmptyContentMarker = "<empty>";
     private static readonly TimeSpan MinRescanDelay = TimeSpan.FromMilliseconds(100);
 
     private readonly CalypsoMonitorOptions _options;
@@ -54,8 +55,14 @@ public sealed class CalypsoFileMonitor : IDisposable
     private readonly string _inboxDirectory;
     private readonly string _archiveDirectory;
     private readonly string _errorDirectory;
-    private readonly TrackedSource[] _sources;
+    private readonly CaptureLedger _ledger;
     private readonly bool _moveSourceEnabled;
+    private bool _moveDenied;
+
+    /// <summary>Formailag hiányos fájlok (útvonal → tartalom-hash), hogy csak egyszer naplózzuk őket.</summary>
+    private readonly Dictionary<string, string> _pendingInvalid = new(StringComparer.OrdinalIgnoreCase);
+    private bool _ledgerCompacted;
+    private bool _oldFilesLogged;
 
     private readonly SemaphoreSlim _signal = new(0, 1);
     private FileSystemWatcher? _watcher;
@@ -82,11 +89,7 @@ public sealed class CalypsoFileMonitor : IDisposable
         _archiveDirectory = Path.Combine(work, "archive");
         _errorDirectory = Path.Combine(work, "errors");
 
-        _sources =
-        [
-            new TrackedSource(MeasurementEventType.Start, options.StartFileName, Path.Combine(_watchDirectory, options.StartFileName)),
-            new TrackedSource(MeasurementEventType.End, options.EndFileName, Path.Combine(_watchDirectory, options.EndFileName)),
-        ];
+        _ledger = new CaptureLedger(Path.Combine(work, "captured.log"));
 
         _moveSourceEnabled = options.SourceFileHandling == SourceFileHandling.MoveSource && options.AllowSourceFileRemoval;
         if (options.SourceFileHandling == SourceFileHandling.MoveSource && !options.AllowSourceFileRemoval)
@@ -96,7 +99,8 @@ public sealed class CalypsoFileMonitor : IDisposable
     /// <summary>Folyamatos figyelés a leállításig (Ctrl+C / CancellationToken).</summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        _logger.Info($"CALYPSO figyelés indul. Forrás: {_watchDirectory} ({_options.StartFileName}, {_options.EndFileName})");
+        _logger.Info($"CALYPSO figyelés indul. Forrás: {_watchDirectory} " +
+                     (_options.DmcInFileName ? $"(*{_options.StartFileSuffix}, *{_options.EndFileSuffix})" : $"({_options.StartFileSuffix}, {_options.EndFileSuffix})"));
         _logger.Info($"Munkamappa: {Path.GetDirectoryName(_inboxDirectory)} | forrásfájl: " +
                      (_moveSourceEnabled ? "ÁTHELYEZÉS (törlés a forrásból)" : "érintetlen marad (másolás)") +
                      $" | feldolgozott fájlok: {(_options.ArchiveProcessedFiles ? "archiválás" : "törlés az inboxból")}");
@@ -152,9 +156,22 @@ public sealed class CalypsoFileMonitor : IDisposable
         EnsureWorkDirectories();
         _rescanSoon = false;
 
-        // A régebben módosított fájlt rögzítjük előbb (pl. ZARAS 10:15 a START 10:16 előtt).
-        foreach (var source in _sources.OrderBy(s => SafeLastWriteUtc(s.FullPath)))
-            await CaptureSourceAsync(source, ct);
+        var sources = ListSourceFiles();
+        if (sources is not null)
+        {
+            // A régebben módosított fájlt rögzítjük előbb (pl. egy END 10:15-kor a következő START 10:16 előtt).
+            foreach (var source in sources.OrderBy(s => s.Info.LastWriteTimeUtc))
+                await CaptureAsync(source, ct);
+
+            if (!_ledgerCompacted)
+            {
+                // Csak SIKERES listázás után: a már nem létező fájlok bejegyzései törölhetők.
+                var live = sources.Select(s => CaptureLedger.Key(s.Info.Name, s.Info.Length, s.Info.LastWriteTimeUtc)).ToHashSet();
+                var removed = _ledger.Compact(live);
+                if (removed > 0) _logger.Debug($"Rögzítési napló: {removed} elavult bejegyzés törölve.");
+                _ledgerCompacted = true;
+            }
+        }
 
         await ProcessInboxAsync(ct);
         LastScanCompletedAt = _time.GetUtcNow();
@@ -164,19 +181,45 @@ public sealed class CalypsoFileMonitor : IDisposable
     // 1. FÁZIS: rögzítés
     // =====================================================================
 
-    private async Task CaptureSourceAsync(TrackedSource source, CancellationToken ct)
+    /// <summary>Egy CALYPSO-eseményfájl a figyelt mappában.</summary>
+    private sealed record SourceFile(FileInfo Info, MeasurementEventType EventType, string? DmcFromFileName);
+
+    /// <summary>A figyelt mappa eseményfájljai; null, ha a mappa most nem listázható (pl. hálózati hiba).</summary>
+    private List<SourceFile>? ListSourceFiles()
     {
-        var info = new FileInfo(source.FullPath);
-        if (!info.Exists)
+        if (!Directory.Exists(_watchDirectory)) return null;
+        try
         {
-            source.LastSeen = null;
+            // A DirectoryInfo-s listázás a méretet és a módosítási időt is visszaadja (hálózati meghajtón ez sokkal gyorsabb).
+            return new DirectoryInfo(_watchDirectory)
+                .EnumerateFiles()
+                .Select(info => _options.Classify(info.Name) is { } c ? new SourceFile(info, c.Type, c.DmcId) : null)
+                .OfType<SourceFile>()
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Warn($"A figyelt mappa most nem listázható: {_watchDirectory}", ex);
+            return null;
+        }
+    }
+
+    private async Task CaptureAsync(SourceFile source, CancellationToken ct)
+    {
+        var info = source.Info;
+        var stamp = FileStamp.From(info);
+        var key = CaptureLedger.Key(info.Name, stamp.Length, stamp.LastWriteUtc);
+        if (_ledger.Contains(key)) return;         // ezt a változatot már rögzítettük
+
+        var nowUtc = _time.GetUtcNow().UtcDateTime;
+        if (_options.MaxFileAge > TimeSpan.Zero && nowUtc - stamp.LastWriteUtc > _options.MaxFileAge)
+        {
+            if (!_oldFilesLogged)
+                _logger.Info($"A {_options.MaxFileAge.TotalDays:0.#} napnál régebbi eseményfájlokat nem dolgozzuk fel (CalypsoMonitor.MaxFileAge).");
+            _oldFilesLogged = true;
             return;
         }
 
-        var stamp = FileStamp.From(info);
-        if (source.LastSeen == stamp) return;      // nincs változás az utolsó döntés óta
-
-        var nowUtc = _time.GetUtcNow().UtcDateTime;
         if (nowUtc - stamp.LastWriteUtc < _options.StabilityDelay)
         {
             _rescanSoon = true;                    // épp most írták: kicsit később nézzük meg
@@ -194,7 +237,7 @@ public sealed class CalypsoFileMonitor : IDisposable
             return;
         }
 
-        var bytes = TryReadWithoutBlockingWriters(source.FullPath);
+        var bytes = TryReadWithoutBlockingWriters(info.FullName);
         if (bytes is null)
         {
             _rescanSoon = true;
@@ -209,53 +252,38 @@ public sealed class CalypsoFileMonitor : IDisposable
             return;
         }
 
+        var age = nowUtc - stamp.LastWriteUtc;
         if (IsBlank(bytes))
         {
-            if (source.LastCapturedHash != EmptyContentMarker)
-                _logger.Debug($"{source.FileName} üres (a CALYPSO kiürítette, vagy még nem írt bele).");
-            source.LastCapturedHash = EmptyContentMarker;
-            source.LastSeen = stamp;
+            // Üres fájl: lehet, hogy a CALYPSO még nem írt bele. A türelmi idő után "kész"-nek tekintjük (nincs mit feldolgozni).
+            if (age >= _options.IncompleteContentGracePeriod)
+            {
+                _logger.Debug($"{info.Name} üres – kihagyva.");
+                _ledger.Add(key);
+            }
             return;
         }
 
         var hash = ComputeHash(bytes);
-        if (hash == source.LastCapturedHash)
+        var parsed = _parser.Parse(bytes, source.DmcFromFileName);
+        if (parsed.Errors.Count > 0 && age < _options.IncompleteContentGracePeriod)
         {
-            source.LastSeen = stamp;               // csak "megérintették", a tartalom azonos
+            // Lehet, hogy a CALYPSO még ír (félig kiírt sor). Várunk; a napló nem kapja meg → újraolvassuk.
+            if (!_pendingInvalid.TryGetValue(info.FullName, out var pending) || pending != hash)
+                _logger.Debug($"{info.Name} formailag hiányos, várakozás a teljes kiírásra: {parsed.Errors[0]}");
+            _pendingInvalid[info.FullName] = hash;
             return;
         }
-
-        var parsed = _parser.Parse(bytes);
-        if (parsed.Errors.Count > 0 && nowUtc - stamp.LastWriteUtc < _options.IncompleteContentGracePeriod)
-        {
-            // Lehet, hogy a CALYPSO még ír (félig kiírt sor). Várunk, LastSeen-t nem állítjuk → újraolvassuk.
-            if (source.PendingInvalidHash != hash)
-                _logger.Debug($"{source.FileName} formailag hiányos, várakozás a teljes kiírásra: {parsed.Errors[0]}");
-            source.PendingInvalidHash = hash;
-            return;
-        }
+        _pendingInvalid.Remove(info.FullName);
 
         var detectedAt = _time.GetLocalNow().DateTime;
         var sourceLastWrite = stamp.LastWriteUtc.ToLocalTime();
 
-        if (_moveSourceEnabled && !source.MoveDenied && TryMoveSourceIntoInbox(source, detectedAt, out var movedHash))
-        {
-            source.LastCapturedHash = movedHash;
-            source.LastSeen = null;                // a forrásfájl már nincs ott
-        }
-        else
-        {
-            var name = new InboxFileName(sourceLastWrite, detectedAt, source.EventType, hash);
-            if (IsAlreadyCaptured(name))
-                _logger.Debug($"{source.FileName} tartalma már korábban rögzítve (pl. újraindítás előtt) – kihagyva.");
-            else
-                WriteInboxFile(name, bytes);
-            source.LastCapturedHash = hash;
-            source.LastSeen = stamp;
-        }
+        if (!(_moveSourceEnabled && !_moveDenied && TryMoveSourceIntoInbox(source, detectedAt)))
+            WriteInboxFile(new InboxFileName(sourceLastWrite, detectedAt, source.EventType, hash, info.Name), bytes);
 
-        source.PendingInvalidHash = null;
-        _logger.Debug($"{source.FileName} rögzítve ({parsed.Records.Count} sor, módosítva: {sourceLastWrite:yyyy.MM.dd HH:mm:ss}).");
+        _ledger.Add(key);                          // csak a tartós inbox-mentés UTÁN
+        _logger.Debug($"{info.Name} rögzítve ({parsed.Records.Count} sor, módosítva: {sourceLastWrite:yyyy.MM.dd HH:mm:ss}).");
     }
 
     /// <summary>
@@ -281,51 +309,34 @@ public sealed class CalypsoFileMonitor : IDisposable
 
     /// <summary>
     /// MoveSource mód: a forrásfájl atomi áthelyezése az inboxba. Amit áthelyeztünk, azt dolgozzuk fel
-    /// (ha a CALYPSO közben új tartalmat írt, akkor azt) – így a beolvasás és a törlés között nem vész el adat.
+    /// (ha közben új tartalom került bele, akkor azt) – így a beolvasás és a törlés között nem vész el adat.
     /// </summary>
-    private bool TryMoveSourceIntoInbox(TrackedSource source, DateTime detectedAt, out string hash)
+    private bool TryMoveSourceIntoInbox(SourceFile source, DateTime detectedAt)
     {
-        hash = string.Empty;
-        var temp = Path.Combine(_inboxDirectory, $".moving_{source.EventType}_{Guid.NewGuid():N}.tmp");
+        var temp = Path.Combine(_inboxDirectory, $".moving_{source.EventType}_{Guid.NewGuid():N}_{source.Info.Name}.tmp");
         try
         {
-            File.Move(source.FullPath, temp);
+            File.Move(source.Info.FullName, temp);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            source.MoveDenied = true;
-            _logger.Warn($"{source.FileName} nem helyezhető át ({ex.Message}). A CALYPSO valószínűleg nem engedi; " +
-                         "ezentúl csak másoljuk ezt a fájlt.");
+            _moveDenied = true;
+            _logger.Warn($"{source.Info.Name} nem helyezhető át ({ex.Message}). Valószínűleg nincs hozzá jogosultság; " +
+                         "ezentúl csak másoljuk a fájlokat.");
             return false;
         }
 
-        FinalizeMovedFile(temp, source.EventType, detectedAt, out hash);
+        FinalizeMovedFile(temp, source.EventType, source.Info.Name, detectedAt);
         return true;
     }
 
-    private void FinalizeMovedFile(string tempPath, MeasurementEventType type, DateTime detectedAt, out string hash)
+    private void FinalizeMovedFile(string tempPath, MeasurementEventType type, string originalFileName, DateTime detectedAt)
     {
         var bytes = File.ReadAllBytes(tempPath);
-        hash = ComputeHash(bytes);
-        var name = new InboxFileName(File.GetLastWriteTime(tempPath), detectedAt, type, hash);
+        var name = new InboxFileName(File.GetLastWriteTime(tempPath), detectedAt, type, ComputeHash(bytes), originalFileName);
         var target = Path.Combine(_inboxDirectory, name.FileName);
         if (File.Exists(target)) File.Delete(tempPath);
         else File.Move(tempPath, target);
-    }
-
-    /// <summary>
-    /// Tartós (újraindítást is túlélő) fájlszintű duplikációszűrés: ugyanaz a forrás-pillanatkép
-    /// (azonos módosítási idő + típus + tartalom-hash) szerepel-e már az inboxban, archívumban vagy a hibák között.
-    /// </summary>
-    private bool IsAlreadyCaptured(InboxFileName name)
-    {
-        var prefix = name.FileName.Split('_')[0];
-        var pattern = $"{prefix}_*_{name.EventType}_{name.ContentHash}.txt";
-        var dayArchive = Path.Combine(_archiveDirectory, name.SourceLastWriteTime.ToString("yyyy-MM-dd"));
-
-        return Directory.EnumerateFiles(_inboxDirectory, pattern).Any()
-               || (Directory.Exists(dayArchive) && Directory.EnumerateFiles(dayArchive, pattern).Any())
-               || Directory.EnumerateFiles(_errorDirectory, pattern).Any();
     }
 
     /// <summary>Tartós, atomi írás: ideiglenes fájl → lemezre ürítés (flush) → átnevezés.</summary>
@@ -385,8 +396,8 @@ public sealed class CalypsoFileMonitor : IDisposable
             return false;
         }
 
-        var parsed = _parser.Parse(bytes);
-        var sourceFile = meta.EventType == MeasurementEventType.Start ? _options.StartFileName : _options.EndFileName;
+        var sourceFile = meta.OriginalFileName;
+        var parsed = _parser.Parse(bytes, _options.Classify(sourceFile)?.DmcId);
 
         if (parsed.Records.Count > 0)
         {
@@ -510,10 +521,11 @@ public sealed class CalypsoFileMonitor : IDisposable
 
         foreach (var moving in Directory.GetFiles(_inboxDirectory, ".moving_*.tmp"))
         {
-            var parts = Path.GetFileName(moving).Split('_');
-            if (parts.Length >= 3 && Enum.TryParse<MeasurementEventType>(parts[1], out var type))
+            // .moving_{típus}_{guid}_{eredeti név}.tmp
+            var parts = Path.GetFileNameWithoutExtension(moving).Split('_', 4);
+            if (parts.Length == 4 && Enum.TryParse<MeasurementEventType>(parts[1], out var type))
             {
-                FinalizeMovedFile(moving, type, _time.GetLocalNow().DateTime, out _);
+                FinalizeMovedFile(moving, type, parts[3], _time.GetLocalNow().DateTime);
                 _logger.Warn($"Félbemaradt áthelyezés befejezve: {Path.GetFileName(moving)}.");
             }
         }
@@ -564,7 +576,7 @@ public sealed class CalypsoFileMonitor : IDisposable
 
     private void OnFileSystemEvent(object sender, FileSystemEventArgs e)
     {
-        if (_sources.Any(s => string.Equals(s.FileName, e.Name, StringComparison.OrdinalIgnoreCase)))
+        if (e.Name is not null && _options.Classify(e.Name) is not null)
             Signal();
     }
 
@@ -582,12 +594,6 @@ public sealed class CalypsoFileMonitor : IDisposable
         catch (SemaphoreFullException) { /* már jelezve van */ }
     }
 
-    private static DateTime SafeLastWriteUtc(string path)
-    {
-        try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MaxValue; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DateTime.MaxValue; }
-    }
-
     private static bool IsBlank(byte[] bytes)
     {
         foreach (var b in bytes)
@@ -603,18 +609,6 @@ public sealed class CalypsoFileMonitor : IDisposable
     {
         _watcher?.Dispose();
         _signal.Dispose();
-    }
-
-    /// <summary>Egy figyelt forrásfájl memóriabeli állapota.</summary>
-    private sealed class TrackedSource(MeasurementEventType eventType, string fileName, string fullPath)
-    {
-        public MeasurementEventType EventType { get; } = eventType;
-        public string FileName { get; } = fileName;
-        public string FullPath { get; } = fullPath;
-        public FileStamp? LastSeen { get; set; }
-        public string? LastCapturedHash { get; set; }
-        public string? PendingInvalidHash { get; set; }
-        public bool MoveDenied { get; set; }
     }
 
     /// <summary>Méret + módosítási idő: a "változott-e a fájl" olcsó ellenőrzéséhez.</summary>
