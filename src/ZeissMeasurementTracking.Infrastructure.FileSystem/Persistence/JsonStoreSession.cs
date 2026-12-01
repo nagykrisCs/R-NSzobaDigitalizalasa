@@ -56,6 +56,12 @@ public sealed class JsonStoreSession : IMeasurementRepository, IMeasurementEvent
         Result(_measurements.Where(m => m.DmcId == dmcId && m.MachineId == machineId
                                         && ((m.StartedAt >= from && m.StartedAt <= to) || (m.FinishedAt >= from && m.FinishedAt <= to))));
 
+    public Task<IReadOnlyList<Measurement>> GetCompletedSinceAsync(DateTime since, CancellationToken ct = default) =>
+        Result(_measurements.Where(m => m.StartedAt is not null && m.FinishedAt >= since));
+
+    public Task<IReadOnlyList<Measurement>> GetActiveOrRecentAsync(DateTime since, CancellationToken ct = default) =>
+        Result(_measurements.Where(m => m.StartedAt >= since || m.FinishedAt >= since));
+
     public Task<IReadOnlyList<Measurement>> GetUnflaggedOpenOnMachineAsync(string machineId, DateTime startedBefore, CancellationToken ct = default) =>
         Result(_measurements.Where(m => m.MachineId == machineId && m.IsOpen && m.StartedAt < startedBefore
                                         && !m.HasIssue(MeasurementIssues.EndMissing)));

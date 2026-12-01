@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ZeissMeasurementTracking.In
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ZeissMeasurementTracking.Watcher", "src\ZeissMeasurementTracking.Watcher\ZeissMeasurementTracking.Watcher.csproj", "{90E8E5FE-394C-48F1-BE9C-6C964FD43BF5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ZeissMeasurementTracking.Web", "src\ZeissMeasurementTracking.Web\ZeissMeasurementTracking.Web.csproj", "{1B606256-8CCA-4A07-8E23-17A2C6708093}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -115,6 +117,18 @@ Global
 		{90E8E5FE-394C-48F1-BE9C-6C964FD43BF5}.Release|x64.Build.0 = Release|Any CPU
 		{90E8E5FE-394C-48F1-BE9C-6C964FD43BF5}.Release|x86.ActiveCfg = Release|Any CPU
 		{90E8E5FE-394C-48F1-BE9C-6C964FD43BF5}.Release|x86.Build.0 = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|x64.Build.0 = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Debug|x86.Build.0 = Debug|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|x64.ActiveCfg = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|x64.Build.0 = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|x86.ActiveCfg = Release|Any CPU
+		{1B606256-8CCA-4A07-8E23-17A2C6708093}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -127,5 +141,6 @@ Global
 		{DD6819B8-241A-4872-B9DE-D1AAD46821B3} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{4CE8A773-F20B-4D0E-A5B8-DBCC84568C75} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{90E8E5FE-394C-48F1-BE9C-6C964FD43BF5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{1B606256-8CCA-4A07-8E23-17A2C6708093} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

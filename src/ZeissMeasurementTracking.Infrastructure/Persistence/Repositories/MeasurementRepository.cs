@@ -44,6 +44,16 @@ internal sealed class MeasurementRepository : IMeasurementRepository
                             || (m.FinishedAt >= from && m.FinishedAt <= to)))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Measurement>> GetCompletedSinceAsync(DateTime since, CancellationToken ct = default) =>
+        await _context.Measurements
+            .Where(m => m.StartedAt != null && m.FinishedAt != null && m.FinishedAt >= since)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Measurement>> GetActiveOrRecentAsync(DateTime since, CancellationToken ct = default) =>
+        await _context.Measurements
+            .Where(m => m.StartedAt >= since || m.FinishedAt >= since)
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyList<Measurement>> GetUnflaggedOpenOnMachineAsync(
         string machineId, DateTime startedBefore, CancellationToken ct = default) =>
         await _context.Measurements

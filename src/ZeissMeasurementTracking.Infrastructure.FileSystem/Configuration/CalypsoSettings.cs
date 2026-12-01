@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ZeissMeasurementTracking.Application.Options;
 using ZeissMeasurementTracking.Infrastructure.FileSystem.Calypso;
+using ZeissMeasurementTracking.Infrastructure.FileSystem.Estimation;
 using ZeissMeasurementTracking.Infrastructure.FileSystem.Logging;
 using ZeissMeasurementTracking.Infrastructure.FileSystem.Persistence;
 
@@ -18,6 +19,11 @@ public sealed class CalypsoSettings
     public CalypsoIngestionOptions Ingestion { get; init; } = new();
     public JsonStoreOptions JsonStore { get; init; } = new();
     public LoggingOptions Logging { get; init; } = new();
+
+    // --- mérőszoba-térkép / hátralévő idő ---
+    public EstimationOptions Estimation { get; init; } = new();
+    public ReferenceCycleTimeOptions ReferenceCycleTimes { get; init; } = new();
+    public RoomLayoutOptions Room { get; init; } = new();
 
     public static CalypsoSettings Load(string path)
     {

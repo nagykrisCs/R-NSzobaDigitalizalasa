@@ -1,0 +1,78 @@
+{
+  // Mérőszobatérkép (web) beállításai. A relatív utak az aktuális munkakönyvtárhoz képest értendők.
+  "Web": {
+    // Csak ezen a gépen elérhető. Hálózati eléréshez: "http://0.0.0.0:5080" – IT-engedéllyel, mert nincs bejelentkezés!
+    "Urls": "http://localhost:5080",
+    "MonitorEnabled": true,
+    "RefreshInterval": "00:00:05",
+    // BEMUTATÓ: fiktív START/ZARAS fájlokat ír a lenti mappákba. Éles használatnál: false!
+    "Demo": { "Enabled": true, "TimeScale": 1.0 }
+  },
+
+  "Room": {
+    "Title": "QMM7 mérőszoba (DEMO – fiktív adatok)",
+    "ActivityWindow": "2.00:00:00",
+    // A gépek helye a térképen (oszlop, sor). A Name tetszőleges megjelenítendő név.
+    "Machines": [
+      { "MachineId": "192161", "Name": "Mérőgép 1", "Column": 1, "Row": 1 },
+      { "MachineId": "192162", "Name": "Mérőgép 2", "Column": 2, "Row": 1 },
+      { "MachineId": "192163", "Name": "Mérőgép 3", "Column": 3, "Row": 1 },
+      { "MachineId": "192164", "Name": "Mérőgép 4", "Column": 1, "Row": 2 },
+      { "MachineId": "192165", "Name": "Mérőgép 5", "Column": 2, "Row": 2 },
+      { "MachineId": "192166", "Name": "Mérőgép 6", "Column": 3, "Row": 2 }
+    ]
+  },
+
+  "Estimation": {
+    // FELTÉTELEZÉS: a DMC első 10 számjegye a cikkszám. Ellenőrizni kell valós DMC-ken!
+    "PartKeyPattern": "^(?<part>\\d{10})",
+    "MinSamples": 3,
+    "HistoryWindow": "90.00:00:00",
+    "OverdueTolerance": 0.15
+  },
+
+  // A vállalati ciklusidő-adatbázis exportja (CSV). Oszlopnevek az export szerint állíthatók.
+  "ReferenceCycleTimes": {
+    "FilePath": "demo-data/cycle-times.demo.csv",
+    "Delimiter": ";",
+    "PartColumn": "PartNumber",
+    "PartColumnContainsDmc": false,
+    "MachineColumn": "MachineId",
+    "CycleTimeColumn": "CycleTimeSeconds",
+    "CycleTimeUnit": "Seconds"
+  },
+
+  "Monitor": {
+    // Géppenként egy mappa (minden CALYPSO a saját START.txt/ZARAS.txt-jét írja).
+    "WatchDirectories": [
+      "calypso-export/192161", "calypso-export/192162", "calypso-export/192163",
+      "calypso-export/192164", "calypso-export/192165", "calypso-export/192166"
+    ],
+    "StartFileName": "START.txt",
+    "EndFileName": "ZARAS.txt",
+    "WorkDirectory": "calypso-work",
+    "SourceFileHandling": "KeepSource",
+    "AllowSourceFileRemoval": false,
+    "ArchiveProcessedFiles": true,
+    "PollInterval": "00:00:02",
+    "StabilityDelay": "00:00:00.300",
+    "IncompleteContentGracePeriod": "00:00:10",
+    "RetryDelay": "00:00:10",
+    "Format": {
+      "Delimiter": "\t",
+      "TimeFormats": [ "HH:mm:ss" ],
+      "DmcFieldIndex": 0, "TimeFieldIndex": 1, "MachineFieldIndex": 2,
+      "ExpectedFieldCount": 3,
+      "Encoding": "utf-8"
+    }
+  },
+
+  "Ingestion": {
+    "MaxCycleDuration": "12:00:00",
+    "FlagOpenMeasurementsOnNewStart": true,
+    "DateResolution": { "ReferenceSource": "FileLastWriteTime", "MaxReferenceDeviation": "00:15:00" }
+  },
+
+  "JsonStore": { "FilePath": "data/measurements.json" },
+  "Logging": { "MinimumLevel": "Information", "Directory": "logs" }
+}

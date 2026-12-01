@@ -27,6 +27,12 @@ public interface IMeasurementRepository
     /// Nyitott (elindult, de be nem fejezett) mérések egy gépen, amelyek <paramref name="startedBefore"/>
     /// előtt indultak, és még nincsenek EndMissing jelzéssel ellátva.
     /// </summary>
+    /// <summary>Lezárt mérések (van StartedAt és FinishedAt), amelyek <paramref name="since"/> után fejeződtek be.</summary>
+    Task<IReadOnlyList<Measurement>> GetCompletedSinceAsync(DateTime since, CancellationToken ct = default);
+
+    /// <summary>Mérések, amelyek <paramref name="since"/> után indultak VAGY fejeződtek be (élő állapothoz).</summary>
+    Task<IReadOnlyList<Measurement>> GetActiveOrRecentAsync(DateTime since, CancellationToken ct = default);
+
     Task<IReadOnlyList<Measurement>> GetUnflaggedOpenOnMachineAsync(string machineId, DateTime startedBefore, CancellationToken ct = default);
 
     /// <summary>

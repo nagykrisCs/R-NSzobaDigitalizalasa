@@ -140,6 +140,12 @@ public sealed class CalypsoFileMonitor : IDisposable
         _logger.Info("CALYPSO figyelés leállt.");
     }
 
+    /// <summary>Az utolsó sikeresen lefutott ellenőrzési kör ideje (állapotkijelzéshez). Null: még nem futott.</summary>
+    public DateTimeOffset? LastScanCompletedAt { get; private set; }
+
+    /// <summary>Igaz, ha a figyelt mappa jelenleg elérhető.</summary>
+    public bool WatchDirectoryAvailable => Directory.Exists(_watchDirectory);
+
     /// <summary>Egyetlen ellenőrzési kör: forrásfájlok rögzítése, majd az inbox feldolgozása. (Tesztekhez is.)</summary>
     public async Task ScanOnceAsync(CancellationToken ct = default)
     {
@@ -151,6 +157,7 @@ public sealed class CalypsoFileMonitor : IDisposable
             await CaptureSourceAsync(source, ct);
 
         await ProcessInboxAsync(ct);
+        LastScanCompletedAt = _time.GetUtcNow();
     }
 
     // =====================================================================

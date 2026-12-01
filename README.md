@@ -5,6 +5,20 @@ időtartamának számítására, valamint a ZEISS CALYPSO által exportált **ST
 figyelésére és mérési ciklusokká párosítására. **Kizárólag fiktív adatokkal dolgozik, éles
 Bosch-rendszerhez nem kapcsolódik.**
 
+## Gyorsindítás: mérőszobatérkép (web) – NuGet nélkül
+
+```bash
+cd src/ZeissMeasurementTracking.Web
+dotnet run
+```
+
+Böngészőben: **http://localhost:5080**. Alapból **DEMO módban** indul: fiktív START/ZARAS fájlokat ír
+6 fiktív gép mappájába, így a teljes lánc valós időben látható. Éles használathoz a
+`calypso-settings.json`-ban: `Web.Demo.Enabled = false`, a `Room.Machines` és a `Monitor.WatchDirectories`
+a valós gépekre/mappákra, a `ReferenceCycleTimes` pedig a ciklusidő-adatbázis exportjára.
+
+A webszerver egyben a START/ZARAS figyelő is (ne fusson mellette a Watcher ugyanazzal az adatfájllal).
+
 ## Gyorsindítás: CALYPSO figyelő NuGet nélkül (vállalati proxy mellett is)
 
 ```bash
@@ -76,7 +90,8 @@ induláskor újra létrejön (lásd lent: *EnsureCreated vs. Migrations*).
 | `Infrastructure` | EF Core + SQLite: DbContext, repository-k, CSV-importer. | EF Core |
 | `Infrastructure.FileSystem` *(új)* | CALYPSO TXT parser, fájlfigyelő (`CalypsoFileMonitor`), JSON-fájl tároló, napló, beállítások. | **nincs** |
 | `ConsoleApp` | Menü + `--watch` mód, SQLite-tal. Composition Root (DI). | DI, Configuration |
-| `Watcher` *(új)* | Minimális CALYPSO-figyelő host JSON-tárolóval. | **nincs** |
+| `Watcher` | Minimális CALYPSO-figyelő host JSON-tárolóval. | **nincs** |
+| `Web` *(új)* | Mérőszobatérkép: ASP.NET Core API + HTML/JS felület, beépített figyelővel és demo-szimulátorral. | **nincs** (ASP.NET Core a .NET része) |
 | `Tests` | xUnit: domain, párosítás, parser, dátum, fájlfigyelő; a feldolgozási forgatókönyvek SQLite-tal ÉS JSON-tárolóval is lefutnak. | xUnit, EF Core |
 
 **Miért jó ez nektek?**
@@ -182,8 +197,15 @@ ZeissMeasurementTracking/
 │   │   ├── appsettings.json, calypso-settings.json
 │   │   ├── Menu/, UI/
 │   │   └── samples/sample_import.csv
-│   └── ZeissMeasurementTracking.Watcher/                    (NuGet-mentes host, JSON-tároló)
-│       ├── Program.cs
+│   ├── ZeissMeasurementTracking.Watcher/                    (NuGet-mentes host, JSON-tároló)
+│   │   ├── Program.cs
+│   │   └── calypso-settings.json
+│   └── ZeissMeasurementTracking.Web/                        (mérőszobatérkép, NuGet-mentes)
+│       ├── Program.cs                                       (API + Composition Root)
+│       ├── Hosting/ (WebSettings, CalypsoMonitorHostedService)
+│       ├── Demo/DemoCalypsoSimulator.cs                     (fiktív START/ZARAS írása)
+│       ├── wwwroot/ (index.html, app.css, app.js)
+│       ├── demo-data/cycle-times.demo.csv                   (fiktív ciklusidő-export)
 │       └── calypso-settings.json
 └── tests/ZeissMeasurementTracking.Tests/                    (+ Calypso/ tesztek)
 ```
@@ -275,13 +297,59 @@ törlés közötti” adatvesztés). Ha a CALYPSO zárolja a fájlt, automatikus
 * „Egy gép egyszerre egy alkatrészt mér” feltételezés az `EndMissing` jelzéshez – kikapcsolható
   (`FlagOpenMeasurementsOnNewStart`).
 
+## Mérőszobatérkép (web)
+
+| Mit mutat | Honnan |
+|---|---|
+| Melyik gépen mi mérődik | A gép legutóbbi eseménye: nyitott mérés (START van, ZARAS nincs) = foglalt |
+| Eltelt idő | most − START |
+| **Hátralévő idő**, várható befejezés | várható ciklusidő − eltelt idő |
+| Túllépés | eltelt > várható × (1 + `OverdueTolerance`, alapból 15%) |
+| Ismeretlen állapot | nyitott mérés, régebbi a `MaxCycleDuration`-nél (12 óra) → valószínűleg elveszett ZARAS |
+
+### A várható ciklusidő (becslés)
+
+1. **Ciklusidő-adatbázis** (elsődleges): a meglévő adatbázis CSV-exportja (`ReferenceCycleTimes`). Az oszlopnevek
+   állíthatók; a ciklusidő lehet másodperc/perc/hh:mm:ss, vagy kezdő + vég időpont. A fájlt módosításkor
+   automatikusan újraolvassa – elég rendszeresen felülírni egy friss exporttal. Később közvetlen SQL-lekérdezésre
+   cserélhető (`ICycleTimeSampleSource`).
+2. **Saját előzmények** (tartalék, automatikusan gyűlik): a rendszer saját lezárt START/ZARAS ciklusai.
+   Csak megbízható mérések számítanak (nincs `StartMissing` / `ConflictingEvents` / `DateUncertain`).
+
+Sorrend: először **alkatrész + gép** szinten (adatbázis, majd előzmények), utána **alkatrész, bármely gép**.
+Legalább `MinSamples` (3) minta kell. Az érték az **átlag a kiugró értékek nélkül** (a medián harmadánál
+kisebb / háromszorosánál nagyobb értékek kimaradnak – pl. megszakított mérés, elfelejtett ZARAS).
+A felület minden gépnél kiírja, melyik forrásból és hány mérésből számolt. Ha nincs elég adat:
+„nincs becslés”, és csak az eltelt idő látszik.
+
+**Alkatrésztípus a DMC-ből:** az átlagolás alkatrésztípusra történik (az egyedi DMC minden darabnál más).
+FELTÉTELEZÉS: a DMC első 10 számjegye a cikkszám (`Estimation.PartKeyPattern`). **Ezt valós DMC-ken
+ellenőrizni kell**, és a ciklusidő-adatbázisban is ugyanilyen kulcs kell (vagy DMC-oszlop
+`PartColumnContainsDmc = true` beállítással).
+
+### Több gép = több mappa
+
+Minden mérőgépnek saját CALYPSO-ja van, és mindegyik a saját START.txt/ZARAS.txt-jét írja. Egy közös mappában
+felülírnák egymást, ezért gépenként egy figyelt mappa van (`Monitor.WatchDirectories`, pl. hálózati
+megosztások). A mentéseket a szerver sorba állítja.
+
+### Hálózati elérés és biztonság
+
+Alapból csak a futtató gépen érhető el (`http://localhost:5080`). Ha a mérőszobában több gépről/kijelzőről
+is nézni kell: `Web.Urls = "http://0.0.0.0:5080"` – ehhez **IT-engedély és tűzfalszabály** kell. A felületen
+**nincs bejelentkezés** (csak olvasható, de belső adatokat mutat), ezért csak belső hálózaton használható.
+
+### API (Power BI / későbbi bővítéshez)
+
+`GET /api/room` (térkép-pillanatkép), `GET /api/events?count=25`, `GET /api/status`.
+
 ## NuGet / vállalati proxy (HTTP 407)
 
 Ez **környezeti probléma, nem kódhiba**. Állapot projektenként:
 
 | Fordítható NuGet nélkül | NuGet szükséges |
 |---|---|
-| Domain, Application, Infrastructure.FileSystem, **Watcher** | Infrastructure (EF Core), ConsoleApp, Tests (xUnit) |
+| Domain, Application, Infrastructure.FileSystem, **Watcher**, **Web** | Infrastructure (EF Core), ConsoleApp, Tests (xUnit) |
 
 Ellenőrizve: üres csomaggyorsítótárral és **minden csomagforrás eltávolításával** a Watcher lefordul,
 a ConsoleApp pedig `NU1101`-gyel elbukik (ugyanaz a jelenség, mint a proxy mögött).
@@ -313,3 +381,7 @@ SQL Serverbe). A két tároló között nincs automatikus adatátvitel – a JSO
 4. NuGet-hozzáférés rendezése, majd SQL Server + EF Core Migrations; Power BI a `Measurements` és
    `MeasurementEvents` táblákra.
 5. A ConsoleApp `--watch` módja Windows-szolgáltatásként vagy ütemezett feladatként futtatható.
+6. Mérőszobatérkép: a ciklusidő-adatbázis exportjának beszerzése (oszlopnevek → `ReferenceCycleTimes`),
+   a DMC → cikkszám szabály igazolása (`PartKeyPattern`), a valós gépek és elrendezésük (`Room.Machines`),
+   a CALYPSO-exportmappák gépenként (`Monitor.WatchDirectories`).
+7. Ha a felületet több kijelzőn is nézni kell: futtató gép + IT-engedély (port, tűzfal), szükség esetén bejelentkezés.

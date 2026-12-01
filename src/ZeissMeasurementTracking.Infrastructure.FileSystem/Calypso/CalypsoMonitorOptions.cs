@@ -44,6 +44,13 @@ public sealed class CalypsoMonitorOptions
     /// <summary>A mappa, ahová a CALYPSO a START.txt / ZARAS.txt fájlokat írja.</summary>
     public string WatchDirectory { get; init; } = "calypso-export";
 
+    /// <summary>
+    /// Több mérőgép esetén: géppenként egy mappa (minden CALYPSO a saját START.txt/ZARAS.txt-jét írja,
+    /// ezért egy közös mappában felülírnák egymást). Ha nem üres, a WatchDirectory-t figyelmen kívül
+    /// hagyjuk, és minden mappához külön figyelő indul, saját munkamappával (WorkDirectory/&lt;mappanév&gt;).
+    /// </summary>
+    public List<string> WatchDirectories { get; init; } = [];
+
     /// <summary>START esemény fájlneve (kis/nagybetű nem számít).</summary>
     public string StartFileName { get; init; } = "START.txt";
 
@@ -86,4 +93,33 @@ public sealed class CalypsoMonitorOptions
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(10);
 
     public CalypsoLineFormatOptions Format { get; init; } = new();
+
+    /// <summary>Minden figyelt mappához egy beállításkészlet (egy mappa = egy figyelő).</summary>
+    public IReadOnlyList<CalypsoMonitorOptions> PerDirectory()
+    {
+        if (WatchDirectories.Count == 0) return [this];
+
+        return WatchDirectories.Select(directory => new CalypsoMonitorOptions
+        {
+            WatchDirectory = directory,
+            WorkDirectory = Path.Combine(WorkDirectory, SafeName(directory)),
+            StartFileName = StartFileName,
+            EndFileName = EndFileName,
+            SourceFileHandling = SourceFileHandling,
+            AllowSourceFileRemoval = AllowSourceFileRemoval,
+            ArchiveProcessedFiles = ArchiveProcessedFiles,
+            PollInterval = PollInterval,
+            StabilityDelay = StabilityDelay,
+            IncompleteContentGracePeriod = IncompleteContentGracePeriod,
+            RetryDelay = RetryDelay,
+            Format = Format
+        }).ToList();
+    }
+
+    private static string SafeName(string directory)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)));
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return string.IsNullOrWhiteSpace(name) ? "source" : name;
+    }
 }
