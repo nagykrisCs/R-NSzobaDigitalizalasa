@@ -2,6 +2,10 @@
 // Az adatokat REFRESH másodpercenként kéri le, a hátralévő időt másodpercenként helyben számolja.
 "use strict";
 
+// TV-nézet: http://…:5080/?tv  (teljes képernyő, görgetés nélkül, eseménytábla nélkül)
+const TV_MODE = new URLSearchParams(location.search).has("tv");
+const TV_RELOAD_HOURS = 6;   // időnkénti teljes újratöltés: programfrissítés után is az új felület fut a TV-n
+
 let refreshSeconds = 5;
 let snapshot = null;
 let clockOffsetMs = 0;  // szerveridő − kliensidő (hogy a visszaszámlálás a szerver órájához igazodjon)
@@ -166,8 +170,10 @@ async function refreshRoom() {
     $("updated").textContent = `frissítve ${formatTime(parseLocal(snapshot.generatedAt))}`;
 
     const columns = Math.max(1, ...snapshot.machines.map((m) => m.column));
+    const rows = Math.max(1, ...snapshot.machines.map((m) => m.row));
     const room = $("room");
     room.style.setProperty("--columns", columns);
+    room.style.setProperty("--rows", rows);
     room.innerHTML = snapshot.machines.map(machineCard).join("");
 
     const count = (state) => snapshot.machines.filter((m) => m.state === state).length;
@@ -239,8 +245,13 @@ async function refreshStatus() {
 }
 
 async function loop() {
-  await Promise.all([refreshRoom(), refreshEvents()]);
+  await Promise.all([refreshRoom(), TV_MODE ? Promise.resolve() : refreshEvents()]);
   setTimeout(loop, refreshSeconds * 1000);
+}
+
+if (TV_MODE) {
+  document.body.classList.add("tv");
+  setTimeout(() => location.reload(), TV_RELOAD_HOURS * 3600 * 1000);
 }
 
 refreshStatus().then(loop);

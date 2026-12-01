@@ -264,3 +264,84 @@ tbody tr:last-child td { border-bottom: none; }
   .machine { grid-column: auto !important; grid-row: auto !important; }
   .big { font-size: 34px; }
 }
+
+/* =====================================================================================
+   TV-NÉZET (http://…:5080/?tv) – a mérőszobai TV-re: teljes képernyő, görgetés nélkül,
+   sötét háttér, messziről olvasható méretek. A méretek a képernyőhöz igazodnak (vw / vh).
+   ===================================================================================== */
+
+body.tv {
+  --bg: #0b0f14;
+  --panel: #151c24;
+  --text: #eef3f8;
+  --muted: #9fb0c0;
+  --border: #26313c;
+  --floor: #0f151c;
+  --measuring: #4fa9f0;
+  --measuring-soft: #12263a;
+  --overdue: #ff6b61;
+  --overdue-soft: #3d1715;
+  --idle: #4fd08a;
+  --idle-soft: #12301f;
+  --unknown: #a3afbb;
+  --unknown-soft: #222b34;
+  --demo: #ffbe55;
+  --demo-soft: #36290f;
+
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: none;
+  font-size: clamp(14px, min(1.05vw, 1.9vh), 26px);
+}
+
+body.tv .topbar { padding: 1.2vh 1.5vw; }
+body.tv h1 { font-size: clamp(20px, min(1.9vw, 3.4vh), 44px); }
+body.tv .subtitle { font-size: 0.85em; }
+body.tv .clock { font-size: clamp(24px, min(2.6vw, 4.6vh), 60px); }
+body.tv .badge { font-size: 0.8em; }
+
+body.tv .summary { padding: 1.2vh 1.5vw 0; gap: 1vw; }
+body.tv .stat { padding: 0.8vh 1.1vw; }
+body.tv .stat-value { font-size: clamp(22px, min(2.2vw, 4vh), 52px); }
+body.tv .stat-label { font-size: 0.9em; }
+
+body.tv main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 1.2vh 1.5vw 1vh;
+}
+
+body.tv .room {
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 2), minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 1.2vh 1vw;
+  padding: 1.2vh 1vw;
+}
+
+body.tv .machine { overflow: hidden; gap: 0.6vh; padding: 1.2vh 1.1vw; border-top-width: 0.7vh; }
+body.tv .machine-name { font-size: clamp(18px, min(1.7vw, 3vh), 40px); }
+body.tv .machine-id { font-size: 0.8em; }
+body.tv .state-pill { font-size: 0.85em; padding: 0.3vh 0.7vw; }
+body.tv .big { font-size: clamp(34px, min(5.2vw, 7.4vh), 150px); line-height: 1; }
+body.tv .big-label { font-size: 0.95em; }
+body.tv .progress { height: max(8px, 1.1vh); }
+body.tv .facts { font-size: 0.92em; gap: 0 0.8vw; }
+body.tv .mono { font-size: 0.95em; }
+body.tv .estimate-note { font-size: 0.78em; padding-top: 0.6vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.tv .idle-text { font-size: clamp(28px, min(3.4vw, 6vh), 90px); }
+
+body.tv .legend { margin-top: 0.8vh; font-size: 0.8em; }
+body.tv .legend-note,
+body.tv .events,
+body.tv .tv-link { display: none; }
+body.tv .error { margin: 1vh 1.5vw 0; }
+
+.tv-link { color: var(--muted); font-size: 12px; text-decoration: none; }
+.tv-link:hover { text-decoration: underline; }

@@ -38,9 +38,16 @@ public sealed class DemoCalypsoSimulator : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Két üzemmód, a figyelő beállítása szerint:
+        //  - közös fájl (WatchDirectories üres): minden gép ugyanabba a START.txt / ZARAS.txt-be ír, felülírva egymást;
+        //  - gépenkénti mappa (WatchDirectories): minden gép a saját, gépszámmal elnevezett mappájába ír.
+        var monitor = _settings.CalypsoMonitor;
+        var sharedFile = monitor.WatchDirectories.Count == 0;
         var machines = _settings.Room.Machines
-            .Select(m => (m.MachineId, Directory: _settings.CalypsoMonitor.WatchDirectories
-                .FirstOrDefault(d => string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(d)), m.MachineId, StringComparison.OrdinalIgnoreCase))))
+            .Select(m => (m.MachineId, Directory: sharedFile
+                ? monitor.WatchDirectory
+                : monitor.WatchDirectories.FirstOrDefault(d =>
+                    string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(d)), m.MachineId, StringComparison.OrdinalIgnoreCase))))
             .Where(m => m.Directory is not null)
             .ToList();
 
@@ -50,7 +57,9 @@ public sealed class DemoCalypsoSimulator : BackgroundService
             return;
         }
 
-        _logger.Warn($"DEMO MÓD: fiktív START/ZARAS fájlok írása {machines.Count} gép mappájába. Éles használatnál kapcsold ki (appsettings.json → Web.Demo.Enabled = false)!");
+        _logger.Warn($"DEMO MÓD: fiktív START/ZARAS fájlok írása {machines.Count} géphez " +
+                     (sharedFile ? $"egy KÖZÖS fájlba ({Path.GetFullPath(monitor.WatchDirectory)})" : "gépenkénti mappákba") +
+                     ". Éles használatnál kapcsold ki (appsettings.json → Web.Demo.Enabled = false)!");
         await Task.WhenAll(machines.Select((m, i) => SimulateMachineAsync(m.MachineId, m.Directory!, i, stoppingToken)));
     }
 
@@ -58,6 +67,10 @@ public sealed class DemoCalypsoSimulator : BackgroundService
     {
         Directory.CreateDirectory(directory);
         var firstRound = true;
+
+        // A gépek ne pontosan egyszerre induljanak: közös fájlnál az egyszerre írt START-ok felülírnák egymást
+        // (a valóságban is így van – ezért a demóban is csak akkor ütköznek, ha véletlenül közel esnek).
+        await DelayAsync(TimeSpan.FromSeconds(index * 4), ct);
 
         while (!ct.IsCancellationRequested)
         {
@@ -71,7 +84,7 @@ public sealed class DemoCalypsoSimulator : BackgroundService
             var start = DateTime.Now;
             if (firstRound)
             {
-                if (index % 4 == 3) { await DelayAsync(TimeSpan.FromSeconds(20 + index * 7), ct); start = DateTime.Now; }
+                if (index % 4 == 3) { await DelayAsync(TimeSpan.FromSeconds(20), ct); start = DateTime.Now; }
                 else start -= duration * (0.15 + _random.NextDouble() * 0.7);
                 firstRound = false;
             }
@@ -90,10 +103,26 @@ public sealed class DemoCalypsoSimulator : BackgroundService
         }
     }
 
-    private static void WriteEvent(string path, string dmc, DateTime time, string machineId)
+    private readonly object _fileLock = new();
+
+    /// <summary>
+    /// Egy esemény kiírása (felülírva az előzőt), ahogy a CALYPSO teszi. Közös fájlnál a gépek egymás
+    /// eseményeit is felülírják – pont ez a valós kockázat, amit a demóban is látni kell.
+    /// </summary>
+    private void WriteEvent(string path, string dmc, DateTime time, string machineId)
     {
-        File.WriteAllText(path, $"{dmc}\t{time:HH:mm:ss}\t{machineId}\r\n");
-        File.SetLastWriteTime(path, time);
+        lock (_fileLock)   // csak a szimulátor saját párhuzamos írásai ne ütközzenek (IOException)
+        {
+            try
+            {
+                File.WriteAllText(path, $"{dmc}\t{time:HH:mm:ss}\t{machineId}\r\n");
+                File.SetLastWriteTime(path, time);
+            }
+            catch (IOException ex)
+            {
+                _logger.Warn($"Demo: {Path.GetFileName(path)} most nem írható ({ex.Message}).");
+            }
+        }
     }
 
     private static async Task DelayAsync(TimeSpan delay, CancellationToken ct)

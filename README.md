@@ -11,12 +11,13 @@ képez, és egy webes **mérőszobatérképen** mutatja, hogy melyik gépen mi m
 | Mit | Hogyan |
 |---|---|
 | Webes felület | Dupla kattintás a **`run-web.cmd`**-re, vagy a gyökérben: `dotnet run` → **http://localhost:5080** |
+| **TV-nézet** (mérőszobai TV) | **http://localhost:5080/?tv** – teljes képernyő, görgetés nélkül, sötét háttér, nagy számok |
 | Visual Studio | `ZeissMeasurementTracking.sln` megnyitása → F5 |
 | Tesztek | **`run-tests.cmd`**, vagy `dotnet run -- --selftest` |
 
 Alapból **DEMO módban** indul: fiktív START/ZARAS fájlokat ír 6 fiktív gép mappájába, így a teljes lánc
 valós időben látható. Éles használathoz az `appsettings.json`-ban: `Web.Demo.Enabled = false`, valamint a
-valós gépek (`Room.Machines`), a CALYPSO-mappák (`CalypsoMonitor.WatchDirectories`) és a ciklusidő-export
+valós gépek (`Room.Machines`), a CALYPSO-mappa (`CalypsoMonitor.WatchDirectory`) és a ciklusidő-export
 (`CycleTimeDatabase.FilePath`).
 
 A `run-*.cmd` szkriptek egy üres helyi mappát adnak meg csomagforrásnak, így a restore akkor sem
@@ -98,10 +99,17 @@ A tesztkód belekerül a lefordított programba (kis méret, futás közben nem 
   **csak sikeres mentés után** archiválás. A forrásfájlhoz alapból nem nyúlunk (`SourceFileHandling = KeepSource`).
 * **Párosítás** (azonos DMC + gépszám, időrend): START→ZARAS = egy ciklus, saját `MeasurementId`-val.
   Kezeli: START ZARAS nélkül, ZARAS START nélkül, ismételt mérés, duplikátum, sorrenden kívüli érkezés, újraindítás.
-* **Gépenként külön mappa** (`CalypsoMonitor.WatchDirectories`), mert minden CALYPSO a saját START.txt-jét írja.
+* **Közös fájl (alapbeállítás):** minden gép ugyanabba a START.txt / ZARAS.txt-be ír (`CalypsoMonitor.WatchDirectory`),
+  a gépszám a fájl tartalmából derül ki. Ha később kiderül, hogy gépenként külön fájl van:
+  `CalypsoMonitor.WatchDirectories` (mappák listája).
+* **Hálózati meghajtó (S:):** a meghajtóbetű csak a bejelentkezett felhasználónak létezik. Ha a program
+  szolgáltatásként / más felhasználóval fut, a teljes hálózati utat (`\\szerver\megosztás\…`) kell megadni.
+  Hálózati mappán a FileSystemWatcher kevésbé megbízható – ezért fut mellette 1 mp-es ellenőrzés is.
 
-**Korlát:** a FileSystemWatcher nem garantál minden értesítést. Ha a CALYPSO a periódusnál (≈0,3–2 mp)
-gyorsabban írja felül a fájlt, a köztes esemény elveszhet – ezt utólag a `StartMissing` / `EndMissing` jelzés mutatja.
+**Korlát:** a FileSystemWatcher nem garantál minden értesítést. Ha a fájlt a periódusnál (≈0,3–1 mp)
+gyorsabban írják felül, a köztes esemény elveszhet – ezt utólag a `StartMissing` / `EndMissing` jelzés mutatja.
+**Közös fájlnál ez gyakoribb:** ha két gép kb. 1 mp-en belül indít vagy végez, az egyik eseménye elveszhet.
+Ezt csak a CALYPSO-oldal tudná teljesen megszüntetni (gépenkénti fájl, időbélyeg a fájlnévben vagy hozzáfűzős napló).
 
 ### 2. Mérőszobatérkép és hátralévő idő
 
@@ -126,10 +134,20 @@ gyorsabban írja felül a fájlt, a köztes esemény elveszhet – ezt utólag a
 | `GET /api/lead-time-summary` | átfutási / veszteségidő-összesítés szakaszonként |
 | `GET /api/status` | figyelt mappák, demo mód, adatfájl |
 
+### Megjelenítés a mérőszobai TV-n
+
+**Javasolt:** egy PC a mérőszobában futtatja a programot, és HDMI-n hajtja a TV-t; a böngésző teljes képernyőn a
+`http://localhost:5080/?tv` címet mutatja (Chrome/Edge: `--kiosk http://localhost:5080/?tv`). Így a weboldalt
+**nem kell a hálózatra kiengedni** (nincs szükség tűzfalszabályra), csak az S: meghajtót kell elérnie a PC-nek.
+
+A TV-nézet: görgetés nélkül kitölti a képernyőt (1280×720, 1366×768, 1920×1080 kipróbálva), sötét háttér,
+egérkurzor nélkül, 5 mp-enként frissül, és 6 óránként újratölti magát (programfrissítés után is az új felület fut).
+Ha a szerver nem érhető el, piros sáv jelzi, és az utolsó ismert állapot marad látható.
+
 ### Hálózati elérés
 
-Alapból csak a futtató gépen érhető el. Más gépekről: `Web.Urls = "http://0.0.0.0:5080"` – **IT-engedély és
-tűzfalszabály kell**, és **nincs bejelentkezés**, ezért csak belső hálózaton.
+Alapból csak a futtató gépen érhető el. Ha a TV saját böngészője vagy más gépek is nézik:
+`Web.Urls = "http://0.0.0.0:5080"` – **IT-engedély és tűzfalszabály kell**, és **nincs bejelentkezés**, ezért csak belső hálózaton.
 
 ## Mi került ki az átszervezéskor (és hol van)
 
