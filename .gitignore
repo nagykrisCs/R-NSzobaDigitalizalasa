@@ -1,13 +1,13 @@
 bin/
 obj/
 .vs/
+.vscode/
 *.user
-*.db
-*.db-shm
-*.db-wal
 TestResults/
+
+# futás közben keletkező mappák (lásd appsettings.json)
 calypso-export/
 calypso-work/
-logs/
 data/
+logs/
 .offline-nuget-source/
